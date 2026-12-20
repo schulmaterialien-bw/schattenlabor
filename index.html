@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Schattenlabor: Kern- und Halbschatten</title>
+<meta name="claude:search" content="Interaktive Simulation zu Kernschatten und Halbschatten für den Physikunterricht der Optik. Man verschiebt Lichtquellen und kreisförmige Gegenstände und sieht live, wie auf der Wand Schatten entstehen. Enthält Aufgaben zum Erzeugen bestimmter Schattenmuster. Ähnlich wie eine Schatten-Simulation oder ein Applet zur Schattenbildung.">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#f8fafc;--fg:#1f2937;--card:#fff;--line:#cbd5e1;--acc:#d97706;--ok:#15803d;--mute:#475569}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111827;--fg:#f1f5f9;--card:#1f2937;--line:#374151;--acc:#fbbf24;--ok:#4ade80;--mute:#94a3b8}}
+:root[data-theme="dark"]{--bg:#111827;--fg:#f1f5f9;--card:#1f2937;--line:#374151;--acc:#fbbf24;--ok:#4ade80;--mute:#94a3b8}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:Calibri,"Segoe UI",system-ui,sans-serif;padding:12px}
+.wrap{max-width:1100px;margin:0 auto}
+h1{font-size:1.5rem;margin:4px 0 8px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+button{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+button:hover{border-color:var(--acc)}
+canvas{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:10px;touch-action:none;background:#000}
+.grid{display:grid;grid-template-columns:1fr;gap:12px;margin-top:12px}
+@media(min-width:800px){.grid{grid-template-columns:1fr 1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.card h2{font-size:1.1rem;margin:0 0 6px;color:var(--acc)}
+ol{padding-left:20px;margin:0}li{margin:6px 0}li.done{color:var(--ok);font-weight:600}
+.stat{font-size:1.05rem;margin:6px 0}
+label{display:inline-flex;align-items:center;gap:6px}
+.mute{color:var(--mute);font-size:.95rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Schattenlabor: Kern- und Halbschatten</h1>
+<p class="mute">Ziehe die gelben Lichtquellen und die grauen Gegenstände mit Maus oder Finger. Rechts siehst du die Wand, auf der die Schatten entstehen.</p>
+<div class="bar">
+<button id="addL">+ Lichtquelle</button><button id="remL">− Lichtquelle</button>
+<button id="addO">+ Gegenstand</button><button id="remO">− Gegenstand</button>
+<label><input type="checkbox" id="rays"> Randstrahlen</label>
+<label>Größe <input type="range" id="size" min="20" max="80" value="45"></label>
+<button id="reset">Zurücksetzen</button>
+</div>
+<canvas id="c" width="900" height="520"></canvas>
+<div class="stat" id="stat"></div>
+<div class="grid">
+<div class="card"><h2>Aufgaben</h2><ol id="tasks"></ol></div>
+<div class="card"><h2>Beobachte und notiere</h2>
+<ul>
+<li>Was passiert mit dem Halbschatten, wenn du den Gegenstand näher an die Wand schiebst?</li>
+<li>Wie verändert sich der Schatten, wenn du die Lichtquelle näher an den Gegenstand holst?</li>
+<li>Wo ist es am dunkelsten, und warum ist es dort dunkler als im Halbschatten?</li>
+<li>Schalte die Randstrahlen ein: Welche Strahlen begrenzen Kern- und Halbschatten?</li></ul></div>
+</div>
+</div>
+<script>
+const W=900,H=520,WX=840,S=2;
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const off=document.createElement('canvas');off.width=WX/S;off.height=H/S;
+const octx=off.getContext('2d'),img=octx.createImageData(off.width,off.height);
+let lights,objs,R;
+function reset(){lights=[{x:120,y:260}];objs=[{x:450,y:260}];R=45;document.getElementById('size').value=45;draw()}
+function blocked(lx,ly,px,py){
+  const dx=px-lx,dy=py-ly,a=dx*dx+dy*dy;
+  for(const o of objs){
+    const fx=lx-o.x,fy=ly-o.y,b=2*(fx*dx+fy*dy),c=fx*fx+fy*fy-R*R,d=b*b-4*a*c;
+    if(d<0)continue;const q=Math.sqrt(d),t1=(-b-q)/(2*a),t2=(-b+q)/(2*a);
+    if(t2>=0&&t1<=1)return true;
+  }return false;
+}
+function lit(px,py){let k=0;for(const l of lights)if(!blocked(l.x,l.y,px,py))k++;return k}
+function col(b){return[30+225*b,34+206*b,48+142*b]}
+function stats(){
+  const L=lights.length,cls=[];
+  for(let y=0;y<H;y++){const k=lit(WX,y);cls.push(k===0?'K':(k<L?'H':'L'))}
+  const runs=[];let cur=cls[0],n=0;
+  for(const c of cls){if(c===cur)n++;else{runs.push([cur,n]);cur=c;n=1}}runs.push([cur,n]);
+  let kern=0,halb=0;for(const[r,n]of runs){if(n<4)continue;if(r==='K')kern++;if(r==='H')halb++}
+  return{L,kern,halb,objs:objs.length};
+}
+const tasks=[
+ ['Erzeuge mit einer Lichtquelle einen scharfen Schatten (1 Kernschatten, kein Halbschatten).',s=>s.L===1&&s.kern===1&&s.halb===0],
+ ['Mit zwei Lichtquellen: 1 Kernschatten und 2 Halbschatten.',s=>s.L===2&&s.kern===1&&s.halb===2],
+ ['Mit zwei Lichtquellen: gar kein Kernschatten, aber 2 Halbschatten.',s=>s.L===2&&s.kern===0&&s.halb===2],
+ ['Mit einer Lichtquelle und zwei Gegenständen: 2 getrennte Kernschatten.',s=>s.L===1&&s.objs===2&&s.kern===2],
+ ['Mit drei Lichtquellen: 1 Kernschatten, umgeben von Halbschatten.',s=>s.L===3&&s.kern===1&&s.halb>=2]
+];
+function draw(){
+  const L=lights.length,w=off.width,h=off.height;
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+    const b=lit(i*S+S/2,j*S+S/2)/L,[r,g,bl]=col(b),p=(j*w+i)*4;
+    img.data[p]=r;img.data[p+1]=g;img.data[p+2]=bl;img.data[p+3]=255;
+  }
+  octx.putImageData(img,0,0);ctx.imageSmoothingEnabled=true;ctx.drawImage(off,0,0,WX,H);
+  for(let y=0;y<H;y++){const[r,g,b]=col(lit(WX,y)/L);ctx.fillStyle=`rgb(${r|0},${g|0},${b|0})`;ctx.fillRect(WX,y,W-WX,1)}
+  ctx.fillStyle='#e2e8f0';ctx.fillRect(WX-4,0,4,H);
+  ctx.fillStyle='#fff';ctx.font='bold 14px Calibri,sans-serif';ctx.save();ctx.translate(WX+34,H/2);ctx.rotate(-Math.PI/2);ctx.textAlign='center';
+  ctx.strokeStyle='#000';ctx.lineWidth=3;ctx.strokeText('Wand',0,0);ctx.fillText('Wand',0,0);ctx.restore();
+  if(document.getElementById('rays').checked){
+    ctx.strokeStyle='rgba(251,191,36,.9)';ctx.lineWidth=1.5;ctx.setLineDash([6,4]);
+    for(const l of lights)for(const o of objs){
+      const dx=o.x-l.x,dy=o.y-l.y,D=Math.hypot(dx,dy);if(D<=R)continue;
+      const th=Math.atan2(dy,dx),al=Math.asin(R/D);
+      for(const s of[-1,1]){const a=th+s*al,t=(WX-l.x)/Math.cos(a);
+        ctx.beginPath();ctx.moveTo(l.x,l.y);ctx.lineTo(WX,l.y+t*Math.sin(a));ctx.stroke()}
+    }ctx.setLineDash([]);
+  }
+  for(const o of objs){ctx.beginPath();ctx.arc(o.x,o.y,R,0,7);ctx.fillStyle='#64748b';ctx.fill();ctx.strokeStyle='#e2e8f0';ctx.lineWidth=2;ctx.stroke()}
+  for(const l of lights){
+    const g=ctx.createRadialGradient(l.x,l.y,2,l.x,l.y,26);g.addColorStop(0,'#fde047');g.addColorStop(1,'rgba(253,224,71,0)');
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(l.x,l.y,26,0,7);ctx.fill();
+    ctx.fillStyle='#facc15';ctx.strokeStyle='#92400e';ctx.lineWidth=2;ctx.beginPath();ctx.arc(l.x,l.y,9,0,7);ctx.fill();ctx.stroke();
+  }
+  const s=stats();
+  document.getElementById('stat').textContent=`Auf der Wand: ${s.kern} Kernschatten, ${s.halb} Halbschatten · ${s.L} Lichtquelle(n), ${s.objs} Gegenstand/Gegenstände`;
+  const ol=document.getElementById('tasks');ol.innerHTML='';
+  tasks.forEach(([t,f])=>{const li=document.createElement('li');const ok=f(s);li.className=ok?'done':'';li.textContent=(ok?'✓ ':'')+t;ol.appendChild(li)});
+}
+let drag=null;
+function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}}
+cv.addEventListener('pointerdown',e=>{
+  const p=pos(e);let best=null,bd=1e9;
+  lights.forEach(l=>{const d=Math.hypot(l.x-p.x,l.y-p.y);if(d<32&&d<bd){bd=d;best=l}});
+  if(!best)objs.forEach(o=>{const d=Math.hypot(o.x-p.x,o.y-p.y);if(d<R&&d<bd){bd=d;best=o}});
+  if(best){drag={o:best,dx:best.x-p.x,dy:best.y-p.y,l:lights.includes(best)};cv.setPointerCapture(e.pointerId)}
+});
+cv.addEventListener('pointermove',e=>{
+  if(!drag)return;const p=pos(e),m=drag.l?10:R;
+  drag.o.x=Math.min(WX-m-(drag.l?20:6),Math.max(m,p.x+drag.dx));drag.o.y=Math.min(H-m,Math.max(m,p.y+drag.dy));draw();
+});
+cv.addEventListener('pointerup',()=>{drag=null});
+cv.addEventListener('pointercancel',()=>{drag=null});
+document.getElementById('addL').onclick=()=>{if(lights.length<3){lights.push({x:120,y:lights.length===1?140:380});draw()}};
+document.getElementById('remL').onclick=()=>{if(lights.length>1){lights.pop();draw()}};
+document.getElementById('addO').onclick=()=>{if(objs.length<2){objs.push({x:450,y:420});draw()}};
+document.getElementById('remO').onclick=()=>{if(objs.length>1){objs.pop();draw()}};
+document.getElementById('rays').onchange=draw;
+document.getElementById('size').oninput=e=>{R=+e.target.value;draw()};
+document.getElementById('reset').onclick=reset;
+reset();
+</script>
+</body>
+</html>
