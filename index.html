@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Schattenlabor: Kern- und Halbschatten</title>
-<meta name="claude:search" content="Interaktive Simulation zu Kernschatten und Halbschatten für den Physikunterricht der Optik. Man verschiebt Lichtquellen und kreisförmige Gegenstände und sieht live, wie auf der Wand Schatten entstehen. Enthält Aufgaben zum Erzeugen bestimmter Schattenmuster. Ähnlich wie eine Schatten-Simulation oder ein Applet zur Schattenbildung.">
+<meta name="claude:search" content="Interaktive Simulation und Lernspiel zu Kernschatten und Halbschatten für den Physikunterricht der Optik. Im freien Modus verschiebt man Lichtquellen und kreisförmige Gegenstände und sieht live die Schatten. In sechs Leveln und im Zufallsmodus muss man ein vorgegebenes Schattenmuster mit Lichtquellen und Hindernissen nachbauen.">
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
 --bg:#f8fafc;--fg:#1f2937;--card:#fff;--line:#cbd5e1;--acc:#d97706;--ok:#15803d;--mute:#475569}
@@ -15,25 +15,28 @@ html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;background:var(--bg);color:var(--fg);font-family:Calibri,"Segoe UI",system-ui,sans-serif;padding:12px}
 .wrap{max-width:1100px;margin:0 auto}
 h1{font-size:1.5rem;margin:4px 0 8px}
-.bar{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;align-items:center}
 button{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
-button:hover{border-color:var(--acc)}
+button:hover:not(:disabled){border-color:var(--acc)}button:disabled{opacity:.45;cursor:default}
+button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 canvas{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:10px;touch-action:none;background:#000}
 .grid{display:grid;grid-template-columns:1fr;gap:12px;margin-top:12px}
 @media(min-width:800px){.grid{grid-template-columns:1fr 1fr}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
 .card h2{font-size:1.1rem;margin:0 0 6px;color:var(--acc)}
 ol{padding-left:20px;margin:0}li{margin:6px 0}li.done{color:var(--ok);font-weight:600}
-.stat{font-size:1.05rem;margin:6px 0}
+.stat{font-size:1.05rem;margin:6px 0}.win{color:var(--ok);font-weight:700}
 label{display:inline-flex;align-items:center;gap:6px}
 .mute{color:var(--mute);font-size:.95rem}
+.key i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin:0 4px 0 10px}
 </style>
 </head>
 <body>
 <div class="wrap">
 <h1>Schattenlabor: Kern- und Halbschatten</h1>
 <p class="mute">Ziehe die gelben Lichtquellen und die grauen Gegenstände mit Maus oder Finger. Rechts siehst du die Wand, auf der die Schatten entstehen.</p>
-<div class="bar">
+<div class="bar" id="modes"></div>
+<div class="bar" id="free">
 <button id="addL">+ Lichtquelle</button><button id="remL">− Lichtquelle</button>
 <button id="addO">+ Gegenstand</button><button id="remO">− Gegenstand</button>
 <label><input type="checkbox" id="rays"> Randstrahlen</label>
@@ -43,7 +46,7 @@ label{display:inline-flex;align-items:center;gap:6px}
 <canvas id="c" width="900" height="520"></canvas>
 <div class="stat" id="stat"></div>
 <div class="grid">
-<div class="card"><h2>Aufgaben</h2><ol id="tasks"></ol></div>
+<div class="card"><h2 id="ct">Aufgaben</h2><div id="box"></div></div>
 <div class="card"><h2>Beobachte und notiere</h2>
 <ul>
 <li>Was passiert mit dem Halbschatten, wenn du den Gegenstand näher an die Wand schiebst?</li>
@@ -53,90 +56,124 @@ label{display:inline-flex;align-items:center;gap:6px}
 </div>
 </div>
 <script>
-const W=900,H=520,WX=840,S=2;
-const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const W=900,H=520,WX=840,S=2,$=id=>document.getElementById(id);
+const cv=$('c'),ctx=cv.getContext('2d');
 const off=document.createElement('canvas');off.width=WX/S;off.height=H/S;
 const octx=off.getContext('2d'),img=octx.createImageData(off.width,off.height);
-let lights,objs,R;
-function reset(){lights=[{x:120,y:260}];objs=[{x:450,y:260}];R=45;document.getElementById('size').value=45;draw()}
-function blocked(lx,ly,px,py){
-  const dx=px-lx,dy=py-ly,a=dx*dx+dy*dy;
-  for(const o of objs){
-    const fx=lx-o.x,fy=ly-o.y,b=2*(fx*dx+fy*dy),c=fx*fx+fy*fy-R*R,d=b*b-4*a*c;
-    if(d<0)continue;const q=Math.sqrt(d),t1=(-b-q)/(2*a),t2=(-b+q)/(2*a);
-    if(t2>=0&&t1<=1)return true;
-  }return false;
-}
-function lit(px,py){let k=0;for(const l of lights)if(!blocked(l.x,l.y,px,py))k++;return k}
-function col(b){return[30+225*b,34+206*b,48+142*b]}
-function stats(){
-  const L=lights.length,cls=[];
-  for(let y=0;y<H;y++){const k=lit(WX,y);cls.push(k===0?'K':(k<L?'H':'L'))}
-  const runs=[];let cur=cls[0],n=0;
-  for(const c of cls){if(c===cur)n++;else{runs.push([cur,n]);cur=c;n=1}}runs.push([cur,n]);
+const ov=document.createElement('canvas');ov.width=WX/S;ov.height=H/S;
+const vctx=ov.getContext('2d'),vimg=vctx.createImageData(ov.width,ov.height);
+const LV=[
+{t:'Level 1: Ein Schatten',x:'Baue das Schattenmuster nach, das du in Rot siehst. Du hast eine Lichtquelle und einen Gegenstand.',L:[[150,200]],O:[[430,300]],R:45},
+{t:'Level 2: Ein breiter Schatten',x:'Der Schatten ist hier sehr breit. Wo muss die Lichtquelle stehen, damit das gelingt?',L:[[300,180]],O:[[460,300]],R:40},
+{t:'Level 3: Kern- und Halbschatten',x:'Mit zwei Lichtquellen entstehen Kernschatten (rot) und Halbschatten (blau). Baue das Muster nach.',L:[[140,150],[170,380]],O:[[440,250]],R:48},
+{t:'Level 4: Zwei Gegenstände',x:'Eine Lichtquelle, zwei Gegenstände, zwei Schatten. Wo stehen die Gegenstände?',L:[[120,260]],O:[[350,180],[500,350]],R:36},
+{t:'Level 5: Drei Lichtquellen',x:'Drei Lichtquellen erzeugen viele Halbschatten. Finde ihre Plätze.',L:[[100,110],[200,300],[130,420]],O:[[480,220]],R:42},
+{t:'Level 6: Knifflig',x:'Zwei Lichtquellen und zwei Gegenstände. Überlege, welcher Schatten von welcher Lichtquelle kommt.',L:[[160,130],[260,420]],O:[[470,200],[560,360]],R:38}];
+const TH=0.82;
+let mode='free',lights,objs,R=45,tgt=null,hint=false,solved=false,lvl=0,last=0;
+function near(x,y,Os,r){return Os.some(o=>Math.hypot(x-o.x,y-o.y)<r)}
+function litAt(Ls,Os,r,px,py){let k=0;
+  for(const l of Ls){let b=false;const dx=px-l.x,dy=py-l.y,a=dx*dx+dy*dy;
+    for(const o of Os){const fx=l.x-o.x,fy=l.y-o.y,bb=2*(fx*dx+fy*dy),c=fx*fx+fy*fy-r*r,d=bb*bb-4*a*c;
+      if(d<0)continue;const q=Math.sqrt(d),t1=(-bb-q)/(2*a),t2=(-bb+q)/(2*a);if(t2>=0&&t1<=1){b=true;break}}
+    if(!b)k++}return k}
+const lit=(px,py)=>litAt(lights,objs,R,px,py);
+const cls=(k,L)=>k===0?2:(k<L?1:0);
+const col=b=>[30+225*b,34+206*b,48+142*b];
+function stats(){const L=lights.length,cl=[];
+  for(let y=0;y<H;y++){const k=lit(WX,y);cl.push(k===0?'K':(k<L?'H':'L'))}
+  const runs=[];let cur=cl[0],n=0;for(const c of cl){if(c===cur)n++;else{runs.push([cur,n]);cur=c;n=1}}runs.push([cur,n]);
   let kern=0,halb=0;for(const[r,n]of runs){if(n<4)continue;if(r==='K')kern++;if(r==='H')halb++}
-  return{L,kern,halb,objs:objs.length};
-}
+  return{L,kern,halb,objs:objs.length}}
 const tasks=[
  ['Erzeuge mit einer Lichtquelle einen scharfen Schatten (1 Kernschatten, kein Halbschatten).',s=>s.L===1&&s.kern===1&&s.halb===0],
  ['Mit zwei Lichtquellen: 1 Kernschatten und 2 Halbschatten.',s=>s.L===2&&s.kern===1&&s.halb===2],
  ['Mit zwei Lichtquellen: gar kein Kernschatten, aber 2 Halbschatten.',s=>s.L===2&&s.kern===0&&s.halb===2],
  ['Mit einer Lichtquelle und zwei Gegenständen: 2 getrennte Kernschatten.',s=>s.L===1&&s.objs===2&&s.kern===2],
- ['Mit drei Lichtquellen: 1 Kernschatten, umgeben von Halbschatten.',s=>s.L===3&&s.kern===1&&s.halb>=2]
-];
+ ['Mit drei Lichtquellen: 1 Kernschatten, umgeben von Halbschatten.',s=>s.L===3&&s.kern===1&&s.halb>=2]];
+function spread(n,x){return Array.from({length:n},(_,i)=>[x,Math.round(H*(i+1)/(n+1))])}
+function setTarget(t0){const t={L:t0.L.map(([x,y])=>({x,y})),O:t0.O.map(([x,y])=>({x,y})),R:t0.R};tgt=t;lights=spread(t.L.length,110).map(p=>({x:p[0],y:p[1]}));objs=spread(t.O.length,450).map(p=>({x:p[0],y:p[1]}));R=t.R;
+  const L=t.L.length,d=vimg.data;
+  for(let j=0;j<ov.height;j++)for(let i=0;i<ov.width;i++){const x=i*S+S/2,y=j*S+S/2,p=(j*ov.width+i)*4;
+    const c=near(x,y,t.O,t.R)?0:cls(litAt(t.L,t.O,t.R,x,y),L);
+    d[p]=c===2?220:37;d[p+1]=c===2?38:99;d[p+2]=c===2?38:235;d[p+3]=c===2?120:(c===1?95:0)}
+  vctx.putImageData(vimg,0,0)}
+function randTarget(){const nl=1+Math.floor(Math.random()*3),no=1+Math.floor(Math.random()*2),r=30+Math.floor(Math.random()*20);
+  const O=[];while(O.length<no){const p=[330+Math.random()*360,90+Math.random()*340];if(O.every(q=>Math.hypot(p[0]-q[0],p[1]-q[1])>2*r+30))O.push(p.map(Math.round))}
+  const Ls=[];while(Ls.length<nl){const p=[70+Math.random()*230,60+Math.random()*400];if(Ls.every(q=>Math.hypot(p[0]-q[0],p[1]-q[1])>90))Ls.push(p.map(Math.round))}
+  return{L:Ls,O:O,R:r}}
+function score(){let n=0,m=0;const L=lights.length;
+  for(let x=10;x<WX-6;x+=14)for(let y=10;y<H-6;y+=14){
+    if(near(x,y,objs,R+3)||near(x,y,tgt.O,tgt.R+3))continue;
+    const c1=cls(lit(x,y),L),c2=cls(litAt(tgt.L,tgt.O,tgt.R,x,y),L);
+    if(c1===0&&c2===0)continue;n++;if(c1===c2)m++}
+  return n?m/n:0}
+function setMode(m){mode=m;hint=false;solved=false;
+  document.querySelectorAll('#modes button').forEach(b=>b.classList.toggle('on',b.dataset.m===String(m)));
+  const free=m==='free';$('free').querySelectorAll('button,input').forEach(e=>{if(e.id!=='rays')e.disabled=!free});
+  if(free){tgt=null;lights=[{x:120,y:260}];objs=[{x:450,y:260}];R=45;$('size').value=45}
+  else{if(m==='rand')setTarget(randTarget());else{lvl=m;setTarget(LV[m])}}
+  draw()}
+function boxHtml(sc){
+  if(mode==='free'){$('ct').textContent='Aufgaben';return null}
+  $('ct').textContent=mode==='rand'?'Zufallsmuster':LV[lvl].t;
+  const b=$('box');b.innerHTML='';
+  const p=document.createElement('p');p.textContent=mode==='rand'?`Baue das Muster nach. Du hast ${lights.length} Lichtquelle(n) und ${objs.length} Gegenstand/Gegenstände.`:LV[lvl].x;b.appendChild(p);
+  const k=document.createElement('p');k.className='mute key';k.innerHTML='Zielmuster: <i style="background:#dc2626"></i>Kernschatten<i style="background:#2563eb"></i>Halbschatten';b.appendChild(k);
+  const bar=document.createElement('div');bar.className='bar';
+  const hb=document.createElement('button');hb.textContent=hint?'Tipp ausblenden':'Tipp: Lösung andeuten';hb.onclick=()=>{hint=!hint;draw()};bar.appendChild(hb);
+  if(solved){const nx=document.createElement('button');
+    if(mode==='rand'||lvl>=LV.length-1){nx.textContent='Neues Zufallsmuster';nx.onclick=()=>setMode('rand')}else{nx.textContent='Nächstes Level';nx.onclick=()=>setMode(lvl+1)}
+    bar.appendChild(nx)}
+  b.appendChild(bar)}
 function draw(){
   const L=lights.length,w=off.width,h=off.height;
-  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
-    const b=lit(i*S+S/2,j*S+S/2)/L,[r,g,bl]=col(b),p=(j*w+i)*4;
-    img.data[p]=r;img.data[p+1]=g;img.data[p+2]=bl;img.data[p+3]=255;
-  }
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){const b=lit(i*S+S/2,j*S+S/2)/L,[r,g,bl]=col(b),p=(j*w+i)*4;
+    img.data[p]=r;img.data[p+1]=g;img.data[p+2]=bl;img.data[p+3]=255}
   octx.putImageData(img,0,0);ctx.imageSmoothingEnabled=true;ctx.drawImage(off,0,0,WX,H);
+  if(tgt)ctx.drawImage(ov,0,0,WX,H);
   for(let y=0;y<H;y++){const[r,g,b]=col(lit(WX,y)/L);ctx.fillStyle=`rgb(${r|0},${g|0},${b|0})`;ctx.fillRect(WX,y,W-WX,1)}
   ctx.fillStyle='#e2e8f0';ctx.fillRect(WX-4,0,4,H);
   ctx.fillStyle='#fff';ctx.font='bold 14px Calibri,sans-serif';ctx.save();ctx.translate(WX+34,H/2);ctx.rotate(-Math.PI/2);ctx.textAlign='center';
   ctx.strokeStyle='#000';ctx.lineWidth=3;ctx.strokeText('Wand',0,0);ctx.fillText('Wand',0,0);ctx.restore();
-  if(document.getElementById('rays').checked){
-    ctx.strokeStyle='rgba(251,191,36,.9)';ctx.lineWidth=1.5;ctx.setLineDash([6,4]);
-    for(const l of lights)for(const o of objs){
-      const dx=o.x-l.x,dy=o.y-l.y,D=Math.hypot(dx,dy);if(D<=R)continue;
+  if($('rays').checked){ctx.strokeStyle='rgba(251,191,36,.9)';ctx.lineWidth=1.5;ctx.setLineDash([6,4]);
+    for(const l of lights)for(const o of objs){const dx=o.x-l.x,dy=o.y-l.y,D=Math.hypot(dx,dy);if(D<=R)continue;
       const th=Math.atan2(dy,dx),al=Math.asin(R/D);
-      for(const s of[-1,1]){const a=th+s*al,t=(WX-l.x)/Math.cos(a);
-        ctx.beginPath();ctx.moveTo(l.x,l.y);ctx.lineTo(WX,l.y+t*Math.sin(a));ctx.stroke()}
-    }ctx.setLineDash([]);
-  }
+      for(const s of[-1,1]){const a=th+s*al,t=(WX-l.x)/Math.cos(a);ctx.beginPath();ctx.moveTo(l.x,l.y);ctx.lineTo(WX,l.y+t*Math.sin(a));ctx.stroke()}}
+    ctx.setLineDash([])}
+  if(tgt&&hint){ctx.setLineDash([5,5]);ctx.lineWidth=2;ctx.strokeStyle='#fde047';
+    for(const o of tgt.O){ctx.beginPath();ctx.arc(o.x,o.y,tgt.R,0,7);ctx.stroke()}
+    for(const l of tgt.L){ctx.beginPath();ctx.arc(l.x,l.y,12,0,7);ctx.stroke()}ctx.setLineDash([])}
   for(const o of objs){ctx.beginPath();ctx.arc(o.x,o.y,R,0,7);ctx.fillStyle='#64748b';ctx.fill();ctx.strokeStyle='#e2e8f0';ctx.lineWidth=2;ctx.stroke()}
-  for(const l of lights){
-    const g=ctx.createRadialGradient(l.x,l.y,2,l.x,l.y,26);g.addColorStop(0,'#fde047');g.addColorStop(1,'rgba(253,224,71,0)');
+  for(const l of lights){const g=ctx.createRadialGradient(l.x,l.y,2,l.x,l.y,26);g.addColorStop(0,'#fde047');g.addColorStop(1,'rgba(253,224,71,0)');
     ctx.fillStyle=g;ctx.beginPath();ctx.arc(l.x,l.y,26,0,7);ctx.fill();
-    ctx.fillStyle='#facc15';ctx.strokeStyle='#92400e';ctx.lineWidth=2;ctx.beginPath();ctx.arc(l.x,l.y,9,0,7);ctx.fill();ctx.stroke();
-  }
-  const s=stats();
-  document.getElementById('stat').textContent=`Auf der Wand: ${s.kern} Kernschatten, ${s.halb} Halbschatten · ${s.L} Lichtquelle(n), ${s.objs} Gegenstand/Gegenstände`;
-  const ol=document.getElementById('tasks');ol.innerHTML='';
-  tasks.forEach(([t,f])=>{const li=document.createElement('li');const ok=f(s);li.className=ok?'done':'';li.textContent=(ok?'✓ ':'')+t;ol.appendChild(li)});
-}
+    ctx.fillStyle='#facc15';ctx.strokeStyle='#92400e';ctx.lineWidth=2;ctx.beginPath();ctx.arc(l.x,l.y,9,0,7);ctx.fill();ctx.stroke()}
+  if(mode==='free'){const s=stats();
+    $('stat').textContent=`Auf der Wand: ${s.kern} Kernschatten, ${s.halb} Halbschatten · ${s.L} Lichtquelle(n), ${s.objs} Gegenstand/Gegenstände`;
+    const box=$('box');box.innerHTML='';const ol=document.createElement('ol');
+    tasks.forEach(([t,f])=>{const li=document.createElement('li');const ok=f(s);li.className=ok?'done':'';li.textContent=(ok?'✓ ':'')+t;ol.appendChild(li)});
+    box.appendChild(ol);$('ct').textContent='Aufgaben'}
+  else{const sc=score(),was=solved;solved=sc>=TH;
+    $('stat').innerHTML=`Übereinstimmung mit dem Zielmuster: <b>${Math.round(sc*100)} %</b>`+(solved?' <span class="win">Geschafft! Das Muster passt.</span>':' (ab '+Math.round(TH*100)+' % ist es geschafft)');
+    if(was!==solved||!$('box').firstChild||drag===null)boxHtml(sc)}}
 let drag=null;
 function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}}
-cv.addEventListener('pointerdown',e=>{
-  const p=pos(e);let best=null,bd=1e9;
+cv.addEventListener('pointerdown',e=>{const p=pos(e);let best=null,bd=1e9;
   lights.forEach(l=>{const d=Math.hypot(l.x-p.x,l.y-p.y);if(d<32&&d<bd){bd=d;best=l}});
   if(!best)objs.forEach(o=>{const d=Math.hypot(o.x-p.x,o.y-p.y);if(d<R&&d<bd){bd=d;best=o}});
-  if(best){drag={o:best,dx:best.x-p.x,dy:best.y-p.y,l:lights.includes(best)};cv.setPointerCapture(e.pointerId)}
-});
-cv.addEventListener('pointermove',e=>{
-  if(!drag)return;const p=pos(e),m=drag.l?10:R;
-  drag.o.x=Math.min(WX-m-(drag.l?20:6),Math.max(m,p.x+drag.dx));drag.o.y=Math.min(H-m,Math.max(m,p.y+drag.dy));draw();
-});
-cv.addEventListener('pointerup',()=>{drag=null});
-cv.addEventListener('pointercancel',()=>{drag=null});
-document.getElementById('addL').onclick=()=>{if(lights.length<3){lights.push({x:120,y:lights.length===1?140:380});draw()}};
-document.getElementById('remL').onclick=()=>{if(lights.length>1){lights.pop();draw()}};
-document.getElementById('addO').onclick=()=>{if(objs.length<2){objs.push({x:450,y:420});draw()}};
-document.getElementById('remO').onclick=()=>{if(objs.length>1){objs.pop();draw()}};
-document.getElementById('rays').onchange=draw;
-document.getElementById('size').oninput=e=>{R=+e.target.value;draw()};
-document.getElementById('reset').onclick=reset;
-reset();
+  if(best){drag={o:best,dx:best.x-p.x,dy:best.y-p.y,l:lights.includes(best)};cv.setPointerCapture(e.pointerId)}});
+cv.addEventListener('pointermove',e=>{if(!drag)return;const p=pos(e),m=drag.l?10:R;
+  drag.o.x=Math.min(WX-m-(drag.l?20:6),Math.max(m,p.x+drag.dx));drag.o.y=Math.min(H-m,Math.max(m,p.y+drag.dy));draw()});
+const up=()=>{drag=null;draw()};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+$('addL').onclick=()=>{if(lights.length<3){lights.push({x:120,y:lights.length===1?140:380});draw()}};
+$('remL').onclick=()=>{if(lights.length>1){lights.pop();draw()}};
+$('addO').onclick=()=>{if(objs.length<2){objs.push({x:450,y:420});draw()}};
+$('remO').onclick=()=>{if(objs.length>1){objs.pop();draw()}};
+$('rays').onchange=draw;$('size').oninput=e=>{R=+e.target.value;draw()};
+$('reset').onclick=()=>setMode('free');
+[['free','Freies Experimentieren'],...LV.map((l,i)=>[i,'Level '+(i+1)]),['rand','Zufallsmuster']].forEach(([m,t])=>{
+  const b=document.createElement('button');b.textContent=t;b.dataset.m=m;b.onclick=()=>setMode(m);$('modes').appendChild(b)});
+setMode('free');
 </script>
 </body>
 </html>
